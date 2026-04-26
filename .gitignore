@@ -30,6 +30,6 @@ backend/saved_model/
 docs/*.pdf
 
 # Reports & internal docs (kept out of repo)
-docs/
+docs/*
 !docs/report_en.tex
 PROJECT_CONSTRAINTS.md

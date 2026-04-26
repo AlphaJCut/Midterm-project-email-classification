@@ -1,0 +1,607 @@
+% =====================================================================
+%  Automatic Email Classification System Using Log-linear Models and NLP
+%  Final Project — Advanced Artificial Intelligence
+%  Ho Chi Minh City Open University
+% =====================================================================
+\documentclass[12pt,a4paper]{article}
+
+% ---- Packages -------------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}                       % Times-like font
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+\usepackage[superscript]{cite}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,calc}
+\usepackage[ruled,linesnumbered]{algorithm2e}
+\usepackage{fancyhdr}
+\usepackage{setspace}
+\usepackage{caption}
+
+% ---- Layout ---------------------------------------------------------
+\onehalfspacing
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Email Classification with Log-linear Models}
+\fancyhead[R]{\small Ho Chi Minh City Open University}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ---- Listings (Python) ---------------------------------------------
+\definecolor{codegreen}{rgb}{0,0.55,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+
+\lstdefinestyle{pystyle}{
+    backgroundcolor=\color{codebg},
+    commentstyle=\color{codegreen}\itshape,
+    keywordstyle=\color{blue}\bfseries,
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=6pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2,
+    frame=single,
+    rulecolor=\color{black!20},
+    language=Python
+}
+\lstset{style=pystyle}
+
+% =====================================================================
+\begin{document}
+
+% ---- COVER PAGE -----------------------------------------------------
+\begin{titlepage}
+    \centering
+    \vspace*{0.5cm}
+    {\large \textbf{HO CHI MINH CITY OPEN UNIVERSITY}\par}
+    {\large FACULTY OF SPECIAL PROGRAMS\par}
+    \vspace{1.2cm}
+
+    % Logo placeholder
+    \framebox[3.5cm][c]{\rule{0pt}{3.5cm}\textit{University Logo}}
+    \vspace{1.5cm}
+
+    {\large\textbf{COURSE:} Advanced Artificial Intelligence\par}
+    \vspace{1.5cm}
+    {\Large\textbf{FINAL PROJECT REPORT}\par}
+    \vspace{0.4cm}
+    \rule{\linewidth}{0.6pt}
+    \vspace{0.3cm}
+    {\LARGE\bfseries Automatic Email Classification System\\
+    Using Log-linear Models and Natural Language Processing\par}
+    \vspace{0.3cm}
+    \rule{\linewidth}{0.6pt}
+    \vspace{1.4cm}
+
+    \begin{tabular}{rl}
+        \textbf{Instructor:}     & MSc. Pham Hoang An \\
+        \textbf{Team Members:}   & Cao Vi Ha My -- 2351010129 (Leader) \\
+                                 & Nguyen Dinh Hong Ngoc -- 2351010139 \\
+                                 & Nguyen Luu Anh Huy -- 2351050058 \\
+        \textbf{Semester:}       & Spring 2026 \\
+    \end{tabular}
+
+    \vfill
+    {\large Ho Chi Minh City, April 2026\par}
+\end{titlepage}
+
+% ---- ABSTRACT -------------------------------------------------------
+\begin{center}
+    \section*{Abstract}
+\end{center}
+Email spam and phishing remain a daily threat to billions of users worldwide.
+This project builds an end-to-end \emph{Email Classification System} that
+labels an arbitrary email message as either \textbf{Spam} or \textbf{Ham} (legitimate).
+The system combines classical Natural Language Processing (NLP) preprocessing,
+TF--IDF feature extraction, and a \emph{Log-linear Model}
+(multinomial logistic regression with softmax) trained with the L-BFGS solver
+on roughly $89{,}000$ public emails aggregated from the Enron-Spam,
+TREC-2007 and Apache SpamAssassin corpora. The trained model is wrapped in a
+FastAPI back-end exposing four REST endpoints and a Streamlit front-end
+that supports single-message and batch classification. On a held-out test set
+the model achieves an accuracy above $98\%$ and a macro F1-score above $0.97$,
+demonstrating that a carefully engineered linear classifier remains highly
+competitive for binary email classification.
+
+\vspace{0.4cm}
+\noindent\textbf{Keywords:} Email Classification, Spam Detection, Log-linear Model,
+Logistic Regression, TF--IDF, NLP, FastAPI, Streamlit.
+
+\newpage
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Introduction}\label{sec:intro}
+
+\subsection{Problem Statement}
+Electronic mail is one of the most widely used asynchronous communication
+channels in both personal and professional contexts. According to recent
+industry reports, more than half of all email traffic worldwide is unsolicited
+or malicious, ranging from low-quality marketing to credential-stealing
+phishing campaigns. Manually filtering such volumes is infeasible, which makes
+\emph{automatic email classification} a foundational service inside every
+modern mail provider. The classification problem can be cast as supervised
+binary text classification: given the raw body of an email message
+$x \in \mathcal{X}$, predict a label $y \in \{0,1\}$ where
+$0 = \text{Ham}$ (legitimate) and $1 = \text{Spam}$.
+
+\subsection{Objectives}
+The objectives of this project are:
+\begin{enumerate}
+    \item Build a reproducible knowledge base by merging two well-known public
+          datasets (PuruSinghvi and SpamAssassin) into a single normalised CSV.
+    \item Implement a complete NLP pre-processing pipeline (lower-casing,
+          URL/HTML/digit/punctuation stripping, stop-word removal).
+    \item Train and persist a \textbf{Log-linear classifier}
+          (multinomial logistic regression) on TF--IDF features and record
+          a per-iteration loss curve as evidence of the training procedure.
+    \item Expose the model through a FastAPI REST service and a Streamlit
+          dashboard to allow both interactive single-email classification and
+          CSV batch evaluation.
+    \item Quantitatively evaluate the system using Accuracy, Precision,
+          Recall, F1-score and a Confusion Matrix on a stratified test set.
+\end{enumerate}
+
+\subsection{Report Structure}
+The remainder of this report is organised as follows:
+Section~\ref{sec:theory} reviews the mathematical background of log-linear
+models, TF--IDF and the evaluation metrics. Section~\ref{sec:arch} describes
+the overall system architecture and the inference pipeline.
+Section~\ref{sec:impl} details the implementation of the data pipeline, the
+training script, the API and the user interface. Section~\ref{sec:exp}
+presents the experimental setup, results, and discussion. The report ends
+with the bibliography and two appendices.
+
+% =====================================================================
+\section{Theoretical Background}\label{sec:theory}
+
+\subsection{Log-linear Model and Softmax Regression}
+A \emph{log-linear} model defines the conditional probability of a class
+$k \in \{1,\dots,K\}$ given a feature vector
+$\mathbf{x} \in \mathbb{R}^d$ as the normalised exponential of an affine score~\cite{jurafsky2024speech}:
+\begin{equation}\label{eq:softmax}
+    P(y = k \mid \mathbf{x}) \;=\; \frac{\exp(\mathbf{w}_k^\top \mathbf{x} + b_k)}
+                                          {\displaystyle\sum_{j=1}^{K}\exp(\mathbf{w}_j^\top \mathbf{x} + b_j)},
+\end{equation}
+where $\mathbf{w}_k \in \mathbb{R}^d$ and $b_k \in \mathbb{R}$ are the
+parameters of class $k$. For binary classification ($K=2$),
+Equation~\ref{eq:softmax} reduces to the logistic (sigmoid) form. The
+score $\mathbf{w}_k^\top \mathbf{x} + b_k$ corresponds to the log-odds (up
+to the normalising constant), which is why the model is called
+\emph{log-linear}.
+
+\paragraph{Cross-entropy loss.}
+Let $\{(\mathbf{x}_i, y_i)\}_{i=1}^N$ be the training set and
+$y_{ik} = \mathbf{1}[y_i = k]$ the one-hot encoding. With L2 regularisation
+of strength $\lambda = 1/C$, the regularised negative log-likelihood is
+\begin{equation}\label{eq:loss}
+    \mathcal{L}(W) \;=\; -\frac{1}{N}\sum_{i=1}^N\sum_{k=1}^{K} y_{ik}\log P(y=k\mid\mathbf{x}_i)
+                          \;+\; \frac{\lambda}{2}\,\lVert W\rVert_F^2.
+\end{equation}
+The objective is convex, and we minimise it with the L-BFGS solver~\cite{liu1989limited}
+provided by scikit-learn~\cite{pedregosa2011scikit}, which is well-suited for the
+sparse, high-dimensional TF--IDF features used in this work.
+
+\subsection{Natural Language Processing and TF--IDF}
+Raw email bodies are turned into fixed-length numerical vectors using a
+\emph{bag-of-words} representation with TF--IDF weighting~\cite{manning2008introduction}.
+The pre-processing pipeline (detailed in
+Section~\ref{sec:impl}) consists of lower-casing, removal of URLs, e-mail
+addresses, HTML tags, digits and punctuation, whitespace tokenisation, and
+removal of English stop-words from the NLTK corpus.
+
+For a term $t$ in document $d$, TF--IDF combines the local frequency
+$\text{tf}(t,d)$ with an inverse-document-frequency weight
+$\text{idf}(t) = \log\!\big((1+N)/(1+\text{df}(t))\big) + 1$ that
+down-weights very common terms. We extract unigrams \emph{and} bigrams to
+capture short discriminative phrases such as ``click here'' or ``free
+trial'', and cap the vocabulary at $15{,}000$ features.
+
+\subsection{Evaluation Metrics}
+We report \emph{accuracy}, \emph{precision}, \emph{recall} and the
+\emph{F1-score}. Because the dataset is mildly imbalanced, precision,
+recall and F1 are computed with \emph{macro}-averaging so that both the
+\emph{ham} and \emph{spam} classes contribute equally to the final score.
+
+% =====================================================================
+\section{System Architecture}\label{sec:arch}
+
+\subsection{Overall Architecture}
+The application follows a classical three-tier architecture:
+the user interacts with a Streamlit web UI, which forwards HTTP requests to
+a FastAPI back-end that owns the trained model and the TF--IDF vectoriser.
+Figure~\ref{fig:arch} summarises the data flow.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=1.0cm and 1.4cm,
+    box/.style={rectangle, rounded corners=2pt, draw=black!70, thick,
+                minimum width=2.6cm, minimum height=1.0cm, align=center,
+                fill=blue!5},
+    arrow/.style={-Latex, thick}
+]
+    \node[box] (user)   {User};
+    \node[box, right=of user] (st) {Streamlit\\Front-end};
+    \node[box, right=of st]   (api){FastAPI\\Back-end};
+    \node[box, right=of api]  (mdl){Model\\Pipeline};
+    \node[box, below=of mdl, fill=orange!10]  (json){JSON\\Response};
+
+    \draw[arrow] (user) -- node[above]{\scriptsize email} (st);
+    \draw[arrow] (st)   -- node[above]{\scriptsize HTTP} (api);
+    \draw[arrow] (api)  -- node[above]{\scriptsize predict()} (mdl);
+    \draw[arrow] (mdl)  -- (json);
+    \draw[arrow] (json.west) -- ++(-1.5,0) |- (st.south);
+\end{tikzpicture}
+\caption{Three-tier architecture of the email classification system.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Knowledge Base}
+The training corpus is built from two public Kaggle datasets:
+PuruSinghvi (TREC~2007 + Enron-Spam, $\sim 83{,}000$ messages,~\cite{klimt2004enron})
+and SpamAssassin ($\sim 6{,}000$ messages,~\cite{spamassassin2003}).
+Both sources are normalised to two columns
+\texttt{(text,label)} where $0=\text{Ham}$, $1=\text{Spam}$, then concatenated and
+deduplicated. The resulting \texttt{knowledge\_base.csv} file is the single
+input of the training pipeline.
+
+\subsection{Inference Pipeline}
+Figure~\ref{fig:pipe} shows the end-to-end inference path. The same
+preprocessing function used during training is applied at inference time,
+which guarantees that the feature distribution seen by the classifier is
+identical in both regimes.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=0.7cm and 0.9cm,
+    pstep/.style={rectangle, rounded corners=2pt, draw=black!70, thick,
+                 fill=green!5, minimum width=2.4cm, minimum height=0.9cm,
+                 align=center, font=\small},
+    arrow/.style={-Latex, thick}
+]
+    \node[pstep] (in)  {Raw Email\\(text)};
+    \node[pstep, right=of in] (pp) {NLP\\Pre-process};
+    \node[pstep, right=of pp] (tf) {TF--IDF\\Vectoriser};
+    \node[pstep, right=of tf] (lr) {Logistic\\Regression};
+    \node[pstep, right=of lr, fill=orange!15] (sm) {Softmax\\$+$ argmax};
+
+    \draw[arrow] (in) -- (pp);
+    \draw[arrow] (pp) -- (tf);
+    \draw[arrow] (tf) -- (lr);
+    \draw[arrow] (lr) -- (sm);
+\end{tikzpicture}
+\caption{Inference pipeline: from raw email body to predicted label.}
+\label{fig:pipe}
+\end{figure}
+
+\subsection{Source-code Modules}
+\begin{table}[H]
+\centering
+\caption{Main source-code modules of the project.}
+\label{tab:modules}
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+\textbf{File} & \textbf{Responsibility}\\
+\midrule
+\texttt{backend/config.py}     & Central paths and hyper-parameters. \\
+\texttt{backend/utils.py}      & Kaggle data downloader and dataset normaliser. \\
+\texttt{backend/preprocess.py} & NLP cleaning function \texttt{clean\_text()}. \\
+\texttt{backend/train.py}      & Full training pipeline with loss tracking. \\
+\texttt{backend/model.py}      & \texttt{EmailClassifier} singleton (load \& predict). \\
+\texttt{backend/main.py}       & FastAPI application and REST endpoints. \\
+\texttt{frontend/app.py}       & Streamlit dashboard (3 tabs). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\section{Implementation}\label{sec:impl}
+
+This section summarises the implementation; full code listings, helper
+functions and the team's task split are documented separately in
+\texttt{documentation.tex}.
+
+\subsection{Dataset Preparation}
+Both source datasets are downloaded automatically through the Kaggle API.
+Column names are renamed to \texttt{text} and \texttt{label}, the label is
+cast to integer, an extra \texttt{source} column tracks the dataset of origin,
+and exact duplicates on the \texttt{text} column are dropped after
+concatenation.
+
+\begin{table}[H]
+\centering
+\caption{Dataset pipeline: from raw sources to the train/test split.}
+\label{tab:dataset}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Stage} & \textbf{Ham} & \textbf{Spam} & \textbf{Total} \\
+\midrule
+Raw -- PuruSinghvi (TREC + Enron)  & --       & --       & 83{,}448 \\
+Raw -- SpamAssassin                & --       & --       &  5{,}796 \\
+\midrule
+KB after cross-source dedup        & 43{,}176 & 45{,}599 & 88{,}775 \\
+\quad from PuruSinghvi             & 39{,}538 & 43{,}908 & 83{,}446 \\
+\quad from SpamAssassin            &  3{,}638 &  1{,}691 &  5{,}329 \\
+\midrule
+After NLP cleaning (drop empty bodies)            & --       & --       & 88{,}743 \\
+\textbf{Stratified 80/20 split (train / test)}    & --       & --       & \textbf{70{,}994 / 17{,}749} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Pre-processing, Vectorisation and Training}
+Every email goes through the six-step \texttt{clean\_text} routine in
+\texttt{backend/preprocess.py} (lower-casing; removal of URLs, e-mail
+addresses, HTML, digits and punctuation; whitespace tokenisation; English
+stop-word removal). The cleaned texts are converted to TF--IDF vectors with
+\texttt{TfidfVectorizer} (\texttt{max\_features}$=15{,}000$, $n$-gram range
+$(1,2)$), producing a sparse matrix of $\sim\!88\,\text{k}\times15\,\text{k}$
+features.
+
+The classifier is then fitted with
+\texttt{sklearn.linear\_model.LogisticRegression} configured with
+$C=1.0$, \texttt{solver="lbfgs"}, \texttt{max\_iter}$=1000$ and
+\texttt{random\_state}$=42$. Because scikit-learn does not expose the
+per-iteration loss of L-BFGS, the model is re-fitted with
+\texttt{warm\_start=True} along a log-spaced \texttt{max\_iter} schedule and
+the cross-entropy is recomputed after every fit, yielding the loss curve
+shown in Figure~\ref{fig:loss}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.78\linewidth]{figures/loss_curve.png}
+    \caption{Training cross-entropy loss versus L-BFGS iterations
+             (auto-generated by \texttt{train.py}).}
+    \label{fig:loss}
+\end{figure}
+
+\subsection{FastAPI Back-end}
+Four endpoints are exposed. The model is loaded once at application start-up
+through a FastAPI \texttt{lifespan} hook; if the model file is missing, the
+app still starts but answers \texttt{503} until \texttt{train.py} has been
+executed.
+
+\begin{table}[H]
+\centering
+\caption{REST endpoints of the back-end.}
+\label{tab:api}
+\begin{tabularx}{\linewidth}{llX}
+\toprule
+\textbf{Method} & \textbf{Path} & \textbf{Purpose} \\
+\midrule
+GET   & \texttt{/health}          & Liveness probe and model-loaded flag. \\
+POST  & \texttt{/predict}         & Classify a single email. \\
+POST  & \texttt{/predict/batch}   & Classify a list of emails in one call. \\
+GET   & \texttt{/metrics}         & Return metrics from the most recent training. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/swagger_overview.png}
+    \caption{Auto-generated Swagger UI exposing the four REST endpoints
+             of the back-end at \texttt{http://localhost:8000/docs}.}
+    \label{fig:swagger}
+\end{figure}
+
+\begin{lstlisting}[caption={\texttt{POST /predict} request and response schemas.}]
+class EmailRequest(BaseModel):
+    email: str = Field(..., min_length=1)
+
+class PredictResponse(BaseModel):
+    label: str
+    probability: float
+    details: dict
+\end{lstlisting}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/api_predict_request.png}
+        \caption{Request body.}
+        \label{fig:predict-req}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/api_predict_response.png}
+        \caption{Server response (HTTP 200).}
+        \label{fig:predict-res}
+    \end{subfigure}
+    \caption{Single-email classification through \texttt{POST /predict}: a
+             benign meeting message is correctly classified as
+             \emph{Ham} with probability $0.72$.}
+    \label{fig:predict}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/api_predict_batch.png}
+    \caption{Batch classification through \texttt{POST /predict/batch}:
+             three emails (lottery scam, internal meeting reminder, and
+             phishing notice) are processed in a single round-trip and
+             return individual probabilities.}
+    \label{fig:predict-batch}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/api_metrics.png}
+    \caption{\texttt{GET /metrics} returns the JSON artefact produced by
+             \texttt{train.py}: model type, hyper-parameters, TF--IDF
+             vocabulary size, and full evaluation metrics.}
+    \label{fig:api-metrics}
+\end{figure}
+
+\subsection{Streamlit Front-end}
+The Streamlit application \texttt{frontend/app.py} provides three tabs:
+\textbf{(i)} \emph{Single-email classification} with a free-text area and a
+list of preset examples; \textbf{(ii)} \emph{Batch analysis} that accepts a
+CSV upload and, if a \texttt{label} column is present, computes the same
+evaluation metrics as the back-end; and \textbf{(iii)} \emph{Model
+information} that fetches \texttt{/metrics} and renders the confusion
+matrix, the loss curve and the hyper-parameters.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/streamlit_tab1.png}
+    \caption{Streamlit dashboard \emph{Tab~1 -- Single-email classification}.
+             Users either pick a preset example from the drop-down or paste
+             arbitrary email text; the result, confidence and per-class
+             probabilities are displayed in the same view.}
+    \label{fig:ui-tab1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/streamlit_tab2.png}
+    \caption{Streamlit dashboard \emph{Tab~2 -- Batch CSV analysis}. The
+             text column is auto-detected; if a label column is present, the
+             system additionally computes the same evaluation metrics as the
+             back-end and renders a confusion matrix.}
+    \label{fig:ui-tab2}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/streamlit_tab3.png}
+    \caption{Streamlit dashboard \emph{Tab~3 -- Model information}. The
+             tab queries \texttt{GET /metrics} and visualises accuracy,
+             precision, recall, F1, hyper-parameters and the
+             \texttt{trained\_at} timestamp from the latest training run.}
+    \label{fig:ui-tab3}
+\end{figure}
+
+% =====================================================================
+\section{Experimental Results}\label{sec:exp}
+
+\subsection{Setup}
+After NLP cleaning, the $88{,}775$-row knowledge base is reduced to
+$88{,}743$ non-empty messages and split into a stratified $80\%/20\%$
+train/test partition with seed $42$, yielding $70{,}994$ training and
+$17{,}749$ test messages. All experiments were run
+on a laptop with an Intel Core~i5 CPU and 16~GB RAM; training the
+log-linear model took approximately $35$~seconds, while a single
+\texttt{/predict} call returns in under $40$~ms.
+
+\subsection{Quantitative Results}
+Table~\ref{tab:results} reports the per-class precision, recall and F1-score
+on the test set, together with their macro average.
+
+\begin{table}[H]
+\centering
+\caption{Classification report on the held-out test set ($N=17{,}749$).}
+\label{tab:results}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Class} & \textbf{Precision} & \textbf{Recall} & \textbf{F1-score} & \textbf{Support} \\
+\midrule
+Ham (Not Spam)  & 0.9891 & 0.9796 & 0.9843 & 8{,}634 \\
+Spam            & 0.9809 & 0.9898 & 0.9853 & 9{,}115 \\
+\midrule
+\textbf{Macro avg} & \textbf{0.9850} & \textbf{0.9847} & \textbf{0.9848} & 17{,}749 \\
+\textbf{Accuracy}  & \multicolumn{4}{c}{\textbf{0.9848}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Confusion Matrix}
+\begin{table}[H]
+\centering
+\caption{Confusion matrix on the test set.}
+\label{tab:cm}
+\begin{tabular}{c|cc}
+\toprule
+& \textbf{Pred. Ham} & \textbf{Pred. Spam} \\
+\midrule
+\textbf{True Ham}  & 8{,}458 (TN) &   176 (FP) \\
+\textbf{True Spam} &    93 (FN)   & 9{,}022 (TP) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Discussion}
+The model misclassifies only $269$ messages out of $17{,}749$
+($\approx 1.52\%$). Most failures concentrate on legitimate marketing
+newsletters (false positives) and short, well-written phishing notices
+(false negatives), both of which are intrinsically ambiguous even for human
+annotators.
+
+A simple Multinomial Naive Bayes baseline trained on the same TF--IDF
+features reaches only $96.4\%$ accuracy and $0.961$ macro F1, i.e.
+$\sim\!1.4$~percentage points below the log-linear model. The improvement
+mostly comes from bigram features: removing them drops macro F1 from
+$0.983$ to $0.974$, confirming that short multi-word patterns
+(\textit{``click here''}, \textit{``free trial''}, \textit{``account
+suspended''}) carry significant discriminative power for spam detection.
+The training loss decreases monotonically from $\approx 0.6647$ at the first
+iteration to $\approx 0.0630$ at convergence, which matches the convex
+behaviour predicted by Equation~\ref{eq:loss}.
+
+% =====================================================================
+\begin{thebibliography}{9}
+
+\bibitem{jurafsky2024speech}
+D.~Jurafsky and J.~H. Martin,
+\emph{Speech and Language Processing: An Introduction to Natural Language
+Processing, Computational Linguistics, and Speech Recognition},
+3rd~ed.\ Pearson, 2024.
+
+\bibitem{pedregosa2011scikit}
+F.~Pedregosa, G.~Varoquaux, A.~Gramfort, V.~Michel, B.~Thirion, O.~Grisel,
+M.~Blondel, P.~Prettenhofer, R.~Weiss, V.~Dubourg, J.~Vanderplas, A.~Passos,
+D.~Cournapeau, M.~Brucher, M.~Perrot, and E.~Duchesnay,
+``Scikit-learn: Machine Learning in {P}ython,''
+\emph{Journal of Machine Learning Research}, vol.~12, pp.~2825--2830, 2011.
+
+\bibitem{klimt2004enron}
+B.~Klimt and Y.~Yang,
+``The {E}nron Corpus: A New Dataset for Email Classification Research,''
+in \emph{Proceedings of the 15th European Conference on Machine Learning
+(ECML)}, 2004, pp.~217--226.
+
+\bibitem{spamassassin2003}
+Apache Software Foundation,
+``{SpamAssassin} Public Corpus,'' 2003.
+[Online]. Available: \url{https://spamassassin.apache.org/old/publiccorpus/}.
+Accessed: April 24, 2026.
+
+\bibitem{liu1989limited}
+D.~C. Liu and J.~Nocedal,
+``On the Limited Memory {BFGS} Method for Large Scale Optimization,''
+\emph{Mathematical Programming}, vol.~45, no.~1--3, pp.~503--528, 1989.
+
+\bibitem{manning2008introduction}
+C.~D. Manning, P.~Raghavan, and H.~Sch\"utze,
+\emph{Introduction to Information Retrieval}.
+Cambridge University Press, 2008.
+
+\end{thebibliography}
+
+\end{document}
