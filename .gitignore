@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+venv/
+.venv/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+kaggle.json
+
+# Data (re-downloadable)
+data/
+
+# Model artifacts
+backend/saved_model/
+
+# LaTeX build cache + PDFs
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+docs/*.pdf
+
+# Reports & internal docs (kept out of repo)
+docs/
+!docs/report_en.tex
+PROJECT_CONSTRAINTS.md
