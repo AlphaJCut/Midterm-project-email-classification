@@ -11,6 +11,9 @@ venv/
 .DS_Store
 Thumbs.db
 
+# Claude Code local settings
+.claude/
+
 # Secrets
 .env
 kaggle.json
