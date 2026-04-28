@@ -1,8 +1,10 @@
-"""Streamlit UI for email spam classification."""
+"""Giao diện Streamlit để phân loại email spam."""
 
+import html
 import io
 import json
 import os
+import re
 import sys
 
 import matplotlib
@@ -51,26 +53,14 @@ SAMPLE_EMAILS = {
     ),
 }
 
+# Tên cột có thể chứa nội dung email và nhãn trong file CSV tải lên
 TEXT_COL_CANDIDATES = [
-    "text",
-    "email",
-    "message",
-    "body",
-    "content",
-    "email_text",
-    "Email Text",
-    "v2",
-    "Message",
+    "text", "email", "message", "body", "content",
+    "email_text", "Email Text", "v2", "Message",
 ]
 LABEL_COL_CANDIDATES = [
-    "target",
-    "Target",
-    "label",
-    "Label",
-    "spam",
-    "Spam",
-    "class",
-    "Class",
+    "target", "Target", "label", "Label",
+    "spam", "Spam", "class", "Class",
 ]
 
 
@@ -82,6 +72,7 @@ st.set_page_config(
 
 @st.cache_resource
 def load_model():
+    """Tải mô hình một lần và cache lại, trả về True nếu thành công."""
     try:
         classifier.load()
         return True
@@ -90,6 +81,7 @@ def load_model():
 
 
 def plot_confusion_matrix(cm, classes, title="Ma trận nhầm lẫn"):
+    """Vẽ heatmap confusion matrix và trả về buffer ảnh PNG."""
     fig, ax = plt.subplots(figsize=(6, 5))
     sns.heatmap(
         cm,
@@ -114,7 +106,83 @@ def plot_confusion_matrix(cm, classes, title="Ma trận nhầm lẫn"):
     return buf
 
 
+def plot_feature_contributions(top_spam, top_ham):
+    """Vẽ biểu đồ thanh ngang gộp đóng góp Spam (đỏ) và Ham (xanh), trả về buffer PNG."""
+    items = list(reversed(top_ham)) + list(reversed(top_spam))
+    labels = [d["feature"] for d in items]
+    values = [d["contribution"] for d in items]
+    colors = ["#27ae60" if v < 0 else "#e74c3c" for v in values]
+
+    fig, ax = plt.subplots(figsize=(8, max(3, len(items) * 0.38)))
+    bars = ax.barh(labels, values, color=colors, height=0.6)
+    ax.axvline(0, color="black", linewidth=0.8)
+    ax.set_xlabel("Đóng góp = w × tfidf")
+    ax.set_title("Feature Contribution  |  Đỏ = Spam (+)   Xanh = Ham (−)", fontsize=11)
+    for bar, val in zip(bars, values):
+        ax.text(
+            val + (0.005 if val >= 0 else -0.005),
+            bar.get_y() + bar.get_height() / 2,
+            f"{val:+.3f}",
+            va="center",
+            ha="left" if val >= 0 else "right",
+            fontsize=8,
+        )
+    plt.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
+    plt.close(fig)
+    buf.seek(0)
+    return buf
+
+
+def render_highlighted_text(original_text: str, top_spam, top_ham) -> str:
+    """Tô màu từng từ trong email gốc theo đóng góp: đỏ = Spam, xanh = Ham."""
+    token_contrib = {}
+    for d in top_spam + top_ham:
+        feat = d["feature"]
+        if " " in feat:
+            # Bỏ qua bigram vì không tô màu inline được
+            continue
+        token_contrib[feat] = d["contribution"]
+
+    if not token_contrib:
+        return html.escape(original_text)
+
+    max_abs = max(abs(v) for v in token_contrib.values()) or 1.0
+
+    def color_for(contribution: float) -> str:
+        """Tính màu nền tương ứng với độ lớn và chiều đóng góp."""
+        intensity = min(abs(contribution) / max_abs, 1.0)
+        alpha = 0.25 + 0.55 * intensity
+        if contribution > 0:
+            return f"background-color: rgba(231, 76, 60, {alpha:.2f}); color: #000;"
+        else:
+            return f"background-color: rgba(39, 174, 96, {alpha:.2f}); color: #000;"
+
+    parts = re.split(r"(\W+)", original_text)
+    out = []
+    for part in parts:
+        token_lower = part.lower()
+        if token_lower in token_contrib:
+            style = color_for(token_contrib[token_lower])
+            tooltip = f"contribution = {token_contrib[token_lower]:+.4f}"
+            out.append(
+                f'<span style="{style} padding:1px 3px; border-radius:3px;" '
+                f'title="{tooltip}">{html.escape(part)}</span>'
+            )
+        else:
+            out.append(html.escape(part))
+
+    body = "".join(out)
+    return (
+        '<div style="line-height:1.9; font-family:inherit; '
+        "padding:12px; border:1px solid #ddd; border-radius:6px; "
+        'background:#fafafa;">' + body + "</div>"
+    )
+
+
 def read_csv_robust(uploaded_file):
+    """Thử đọc CSV với nhiều encoding khác nhau, ném lỗi nếu không thành công."""
     for enc in ["utf-8", "latin-1", "cp1252"]:
         try:
             uploaded_file.seek(0)
@@ -125,13 +193,13 @@ def read_csv_robust(uploaded_file):
 
 
 def detect_column(df, candidates):
+    """Tìm cột đầu tiên trong danh sách ứng viên có mặt trong DataFrame."""
     for c in candidates:
         if c in df.columns:
             return c
     return None
 
 
-# ── App ──────────────────────────────────────────────────────
 model_ready = load_model()
 
 st.title("Hệ thống phân loại Email tự động")
@@ -148,7 +216,6 @@ tab1, tab2, tab3 = st.tabs(
 )
 
 
-# ── Tab 1: Phân loại đơn lẻ ──────────────────────────────────
 with tab1:
     st.subheader("Nhập nội dung email để phân loại")
 
@@ -172,6 +239,7 @@ with tab1:
     if predict_btn and email_text.strip():
         with st.spinner("Đang phân loại..."):
             result = classifier.predict(email_text)
+            explanation = classifier.explain(email_text, top_k=10)
 
         st.divider()
         label = result["label"]
@@ -187,6 +255,79 @@ with tab1:
             for cls, prob in result["details"].items():
                 st.progress(prob, text=f"{cls}: {prob:.1%}")
 
+        with st.expander(
+            "🔍 Phân tích đặc trưng đóng góp (TF-IDF Feature Contribution)",
+            expanded=True,
+        ):
+            st.caption(
+                "Diễn giải quyết định của Log-Linear Model bằng cách phân rã tuyến tính "
+                "score = b + Σ wᵢ·xᵢ. Đỏ = đẩy về Spam, Xanh = đẩy về Ham."
+            )
+
+            n_active = explanation["n_active_features"]
+            if n_active == 0:
+                st.warning(
+                    "Email sau khi tiền xử lý không còn token nào trùng với vocabulary "
+                    "của model — không có đặc trưng để phân tích."
+                )
+            else:
+                st.markdown("**Phân rã quyết định (Decision Math)**")
+                # Dùng result["probability"] từ predict() thay vì tính lại
+                m1, m2, m3 = st.columns(3)
+                m1.metric("Bias (b)", f"{explanation['bias']:+.4f}")
+                m2.metric("Σ đóng góp Spam (+)", f"{explanation['sum_positive']:+.4f}")
+                m3.metric("Σ đóng góp Ham (−)", f"{explanation['sum_negative']:+.4f}")
+                st.caption(
+                    f"P(Spam) = {result['probability']:.4f}"
+                    f"  |  Số đặc trưng active: {n_active}"
+                )
+
+                st.divider()
+
+                c1, c2 = st.columns(2)
+                with c1:
+                    st.markdown("**Top đặc trưng đẩy về SPAM (+)**")
+                    if explanation["top_spam_features"]:
+                        df_spam = pd.DataFrame(explanation["top_spam_features"])
+                        df_spam = df_spam[["feature", "weight", "tfidf", "contribution"]]
+                        df_spam.columns = ["Đặc trưng", "Trọng số w", "TF-IDF", "Đóng góp"]
+                        df_spam = df_spam.round(4)
+                        st.dataframe(df_spam, use_container_width=True, hide_index=True)
+                    else:
+                        st.info("Không có đặc trưng đẩy về Spam.")
+
+                with c2:
+                    st.markdown("**Top đặc trưng đẩy về HAM (−)**")
+                    if explanation["top_ham_features"]:
+                        df_ham = pd.DataFrame(explanation["top_ham_features"])
+                        df_ham = df_ham[["feature", "weight", "tfidf", "contribution"]]
+                        df_ham.columns = ["Đặc trưng", "Trọng số w", "TF-IDF", "Đóng góp"]
+                        df_ham = df_ham.round(4)
+                        st.dataframe(df_ham, use_container_width=True, hide_index=True)
+                    else:
+                        st.info("Không có đặc trưng đẩy về Ham.")
+
+                st.divider()
+                st.markdown("**Biểu đồ đóng góp (Top 10 mỗi chiều)**")
+                bar_buf = plot_feature_contributions(
+                    explanation["top_spam_features"],
+                    explanation["top_ham_features"],
+                )
+                st.image(bar_buf, use_container_width=True)
+
+                st.divider()
+                st.markdown("**Email gốc với đặc trưng được tô màu (chỉ unigram)**")
+                st.caption(
+                    "Hover vào từng từ để xem giá trị đóng góp. Bigram (cụm 2 từ) "
+                    "không tô inline được, xem ở bảng phía trên."
+                )
+                highlighted = render_highlighted_text(
+                    email_text,
+                    explanation["top_spam_features"],
+                    explanation["top_ham_features"],
+                )
+                st.markdown(highlighted, unsafe_allow_html=True)
+
         with st.expander("Văn bản sau khi tiền xử lý NLP"):
             st.code(clean_text(email_text))
 
@@ -194,7 +335,6 @@ with tab1:
         st.warning("Vui lòng nhập nội dung email.")
 
 
-# ── Tab 2: Phân loại hàng loạt ───────────────────────────────
 with tab2:
     st.subheader("Tải lên file CSV để phân loại hàng loạt")
     st.info(
@@ -214,6 +354,7 @@ with tab2:
         if df is not None:
             text_col = detect_column(df, TEXT_COL_CANDIDATES)
             if text_col is None:
+                # Fallback: lấy cột kiểu object đầu tiên nếu không khớp tên chuẩn
                 obj_cols = df.select_dtypes(include=["object"]).columns
                 text_col = obj_cols[0] if len(obj_cols) > 0 else None
 
@@ -286,6 +427,7 @@ with tab2:
 
                         true_labels = df[label_col].copy()
                         if true_labels.dtype in ["int64", "float64"]:
+                            # Chuyển nhãn số thành chuỗi theo LABEL_MAP
                             true_labels = true_labels.map(LABEL_MAP).fillna(
                                 true_labels.astype(str)
                             )
@@ -309,22 +451,10 @@ with tab2:
                         )
 
                         m1, m2, m3, m4 = st.columns(4)
-                        m1.metric(
-                            "Accuracy",
-                            f"{accuracy_score(true_labels, pred_labels):.2%}",
-                        )
-                        m2.metric(
-                            "Precision",
-                            f"{precision_score(true_labels, pred_labels, average='weighted', zero_division=0):.2%}",
-                        )
-                        m3.metric(
-                            "Recall",
-                            f"{recall_score(true_labels, pred_labels, average='weighted', zero_division=0):.2%}",
-                        )
-                        m4.metric(
-                            "F1-Score",
-                            f"{f1_score(true_labels, pred_labels, average='weighted', zero_division=0):.2%}",
-                        )
+                        m1.metric("Accuracy", f"{accuracy_score(true_labels, pred_labels):.2%}")
+                        m2.metric("Precision", f"{precision_score(true_labels, pred_labels, average='weighted', zero_division=0):.2%}")
+                        m3.metric("Recall", f"{recall_score(true_labels, pred_labels, average='weighted', zero_division=0):.2%}")
+                        m4.metric("F1-Score", f"{f1_score(true_labels, pred_labels, average='weighted', zero_division=0):.2%}")
 
                     st.divider()
                     st.subheader("Kết quả chi tiết")
@@ -339,7 +469,6 @@ with tab2:
                     )
 
 
-# ── Tab 3: Thông tin mô hình ─────────────────────────────────
 with tab3:
     st.subheader("Kết quả đánh giá mô hình")
 
@@ -375,9 +504,7 @@ with tab3:
             st.write(f"- Trained at: `{metrics.get('trained_at')}`")
             st.write(f"- Train size: {metrics.get('train_size', 'N/A')} mẫu")
             st.write(f"- Test size: {metrics.get('test_size', 'N/A')} mẫu")
-            st.write(
-                f"- Vocab size: {metrics.get('tfidf', {}).get('vocab_size', 'N/A')}"
-            )
+            st.write(f"- Vocab size: {metrics.get('tfidf', {}).get('vocab_size', 'N/A')}")
 
         st.write("**Nguồn dữ liệu (Knowledge Base)**")
         for ds in metrics.get("datasets", []):

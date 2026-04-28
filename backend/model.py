@@ -1,4 +1,4 @@
-"""Singleton wrapper around the trained Logistic Regression + TF-IDF vectorizer."""
+"""Singleton bọc mô hình Logistic Regression + TF-IDF đã huấn luyện."""
 
 import os
 import pickle
@@ -10,7 +10,7 @@ from preprocess import clean_text
 
 
 class EmailClassifier:
-    """Loads model artefacts once and serves predictions to the API/UI."""
+    """Tải artefact mô hình một lần duy nhất và phục vụ dự đoán cho API/UI."""
 
     _instance = None
 
@@ -21,16 +21,16 @@ class EmailClassifier:
         return cls._instance
 
     def load(self):
-        """Read model.pkl and vectorizer.pkl from disk."""
+        """Đọc model.pkl và vectorizer.pkl từ đĩa."""
         if self._loaded:
             return
         if not os.path.isfile(MODEL_PATH):
             raise FileNotFoundError(
-                f"Model not found: {MODEL_PATH}. Run 'python backend/train.py' first."
+                f"Không tìm thấy mô hình: {MODEL_PATH}. Chạy 'python backend/train.py' trước."
             )
         if not os.path.isfile(VECTORIZER_PATH):
             raise FileNotFoundError(
-                f"Vectorizer not found: {VECTORIZER_PATH}. Run 'python backend/train.py' first."
+                f"Không tìm thấy vectorizer: {VECTORIZER_PATH}. Chạy 'python backend/train.py' trước."
             )
 
         with open(MODEL_PATH, "rb") as f:
@@ -39,12 +39,12 @@ class EmailClassifier:
             self.vectorizer = pickle.load(f)
         self._loaded = True
         print(
-            f"[Model] Loaded LogisticRegression (coef shape: {self.model.coef_.shape}) "
-            f"| Vocab: {len(self.vectorizer.vocabulary_)}"
+            f"[Model] Đã tải LogisticRegression (shape hệ số: {self.model.coef_.shape}) "
+            f"| Từ điển: {len(self.vectorizer.vocabulary_)}"
         )
 
     def predict(self, text: str) -> dict:
-        """Classify a single email and return label, confidence, per-class scores."""
+        """Phân loại một email, trả về nhãn, độ tin cậy và điểm từng lớp."""
         if not self._loaded:
             self.load()
 
@@ -65,7 +65,7 @@ class EmailClassifier:
         }
 
     def predict_batch(self, texts: list) -> list:
-        """Classify a list of emails. Vectorisation is done once for the whole batch."""
+        """Phân loại danh sách email, vector hóa toàn bộ một lần cho hiệu quả."""
         if not self._loaded:
             self.load()
 
@@ -88,10 +88,58 @@ class EmailClassifier:
             })
         return results
 
+    def explain(self, text: str, top_k: int = 10) -> dict:
+        """Phân rã quyết định thành đóng góp từng đặc trưng TF-IDF theo công thức w × x."""
+        if not self._loaded:
+            self.load()
+
+        cleaned = clean_text(text)
+        X = self.vectorizer.transform([cleaned])
+
+        w = self.model.coef_[0]
+        b = float(self.model.intercept_[0])
+
+        x_dense = X.toarray()[0]
+        contributions = w * x_dense
+
+        nonzero_idx = np.nonzero(contributions)[0]
+        feature_names = self.vectorizer.get_feature_names_out()
+
+        items = [
+            {
+                "feature": str(feature_names[i]),
+                "weight": float(w[i]),
+                "tfidf": float(x_dense[i]),
+                "contribution": float(contributions[i]),
+            }
+            for i in nonzero_idx
+        ]
+        items.sort(key=lambda d: d["contribution"], reverse=True)
+
+        top_spam = [d for d in items if d["contribution"] > 0][:top_k]
+        # Sắp xếp tăng dần để lấy đúng các giá trị âm lớn nhất về độ lớn
+        top_ham = sorted(
+            [d for d in items if d["contribution"] < 0],
+            key=lambda d: d["contribution"]
+        )[:top_k]
+
+        sum_pos = float(sum(d["contribution"] for d in items if d["contribution"] > 0))
+        sum_neg = float(sum(d["contribution"] for d in items if d["contribution"] < 0))
+        # app.py đã có result["probability"] từ predict() nên không tính lại ở đây
+
+        return {
+            "cleaned_text": cleaned,
+            "bias": round(b, 4),
+            "sum_positive": round(sum_pos, 4),
+            "sum_negative": round(sum_neg, 4),
+            "top_spam_features": top_spam,
+            "top_ham_features": top_ham,
+            "n_active_features": int(len(nonzero_idx)),
+        }
+
     @property
     def is_loaded(self) -> bool:
         return self._loaded
 
 
-# Module-level singleton; importing this object gives every caller the same instance.
 classifier = EmailClassifier()
