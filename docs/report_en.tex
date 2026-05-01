@@ -75,16 +75,15 @@
     \centering
     \vspace*{0.5cm}
     {\large \textbf{HO CHI MINH CITY OPEN UNIVERSITY}\par}
-    {\large FACULTY OF SPECIAL PROGRAMS\par}
+    {\large FACULTY OF INFORMATION TECHNOLOGY\par}
     \vspace{1.2cm}
 
-    % Logo placeholder
-    \framebox[3.5cm][c]{\rule{0pt}{3.5cm}\textit{University Logo}}
-    \vspace{1.5cm}
+    \includegraphics[width=3.5cm, keepaspectratio]{figures/logo.png}
+    \vspace{1.2cm}
 
     {\large\textbf{COURSE:} Advanced Artificial Intelligence\par}
     \vspace{1.5cm}
-    {\Large\textbf{FINAL PROJECT REPORT}\par}
+    {\Large\textbf{MIDTERM PROJECT REPORT}\par}
     \vspace{0.4cm}
     \rule{\linewidth}{0.6pt}
     \vspace{0.3cm}
@@ -99,11 +98,9 @@
         \textbf{Team Members:}   & Cao Vi Ha My -- 2351010129 (Leader) \\
                                  & Nguyen Dinh Hong Ngoc -- 2351010139 \\
                                  & Nguyen Luu Anh Huy -- 2351050058 \\
-        \textbf{Semester:}       & Spring 2026 \\
     \end{tabular}
 
     \vfill
-    {\large Ho Chi Minh City, April 2026\par}
 \end{titlepage}
 
 % ---- ABSTRACT -------------------------------------------------------
@@ -177,53 +174,217 @@ with the bibliography and two appendices.
 % =====================================================================
 \section{Theoretical Background}\label{sec:theory}
 
-\subsection{Log-linear Model and Softmax Regression}
+% ------------------------------------------------------------------
+\subsection{Email Classification as Probabilistic Inference}
+
+Before introducing the model, it is useful to frame the task within the
+language of probabilistic graphical models (PGMs), which provides a
+principled foundation for the rest of this section.
+
+An email body $\mathbf{x} \in \mathcal{X}$ is an \emph{observed} variable
+and its label $y \in \{0,1\}$ (Ham or Spam) is a \emph{hidden} variable.
+The goal is to compute the conditional distribution $P(y \mid \mathbf{x})$.
+This is equivalent to performing \emph{inference} in an undirected graphical
+model (Markov Random Field, MRF) with two nodes connected by a single
+edge\textsuperscript{8}:
+
+\begin{center}
+\begin{tikzpicture}[
+    obs/.style={circle, draw, fill=gray!20, minimum size=1.1cm},
+    hid/.style={circle, draw, minimum size=1.1cm}
+]
+    \node[obs] (x) {$\mathbf{x}$};
+    \node[hid, right=2cm of x] (y) {$y$};
+    \draw[thick] (x) -- (y);
+    \node[below=0.15cm of x, font=\small] {observed};
+    \node[below=0.15cm of y, font=\small] {hidden};
+\end{tikzpicture}
+\end{center}
+
+The joint distribution factorises over the edge potential
+$\phi(\mathbf{x}, y)$:
+\begin{equation}\label{eq:mrf}
+    P(\mathbf{x}, y) \;\propto\; \phi(\mathbf{x}, y)
+    \;=\; \exp\!\Bigl(\sum_{k} w_k\, f_k(\mathbf{x}, y)\Bigr),
+\end{equation}
+where $f_k(\mathbf{x}, y)$ are \emph{feature functions} encoding the
+association between the text and the label. In our system, the feature
+functions are exactly the TF--IDF components of $\mathbf{x}$ multiplied by
+an indicator for class $y = k$, recovering the log-linear model described
+in Section~\ref{sec:loglinear}. This connection shows that logistic
+regression is not merely a machine-learning heuristic but a well-grounded
+inference procedure over a two-node MRF\textsuperscript{1}.
+
+% ------------------------------------------------------------------
+\subsection{Log-linear Model and Softmax Regression}\label{sec:loglinear}
+
+\paragraph{Definition.}
 A \emph{log-linear} model defines the conditional probability of a class
 $k \in \{1,\dots,K\}$ given a feature vector
-$\mathbf{x} \in \mathbb{R}^d$ as the normalised exponential of an affine score~\cite{jurafsky2024speech}:
+$\mathbf{x} \in \mathbb{R}^d$ as the normalised exponential of an affine
+score\textsuperscript{1}:
 \begin{equation}\label{eq:softmax}
-    P(y = k \mid \mathbf{x}) \;=\; \frac{\exp(\mathbf{w}_k^\top \mathbf{x} + b_k)}
-                                          {\displaystyle\sum_{j=1}^{K}\exp(\mathbf{w}_j^\top \mathbf{x} + b_j)},
+    P(y = k \mid \mathbf{x}) \;=\;
+    \frac{\exp(\mathbf{w}_k^\top \mathbf{x} + b_k)}
+         {\displaystyle\sum_{j=1}^{K}\exp(\mathbf{w}_j^\top \mathbf{x} + b_j)},
 \end{equation}
 where $\mathbf{w}_k \in \mathbb{R}^d$ and $b_k \in \mathbb{R}$ are the
 parameters of class $k$. For binary classification ($K=2$),
-Equation~\ref{eq:softmax} reduces to the logistic (sigmoid) form. The
-score $\mathbf{w}_k^\top \mathbf{x} + b_k$ corresponds to the log-odds (up
-to the normalising constant), which is why the model is called
-\emph{log-linear}.
+Equation~\ref{eq:softmax} reduces to the familiar logistic (sigmoid) form.
+
+\paragraph{Why ``log-linear''.}
+Taking the logarithm of $P(y=k\mid\mathbf{x})$ gives
+\begin{equation}
+    \log P(y=k\mid\mathbf{x})
+    \;=\; \mathbf{w}_k^\top \mathbf{x} + b_k
+          \;-\; \log Z(\mathbf{x}),
+\end{equation}
+where $Z(\mathbf{x}) = \sum_j \exp(\mathbf{w}_j^\top\mathbf{x}+b_j)$ is
+the partition function. The log-probability is therefore \emph{linear} in
+$\mathbf{x}$, which is the origin of the name \emph{log-linear}.
+
+\paragraph{Maximum-Entropy interpretation.}
+The log-linear model is also the solution to the \emph{Maximum Entropy}
+(MaxEnt) problem: find the distribution $P(y\mid\mathbf{x})$ with maximum
+entropy subject to the constraint that the expected value of each feature
+function $f_k(\mathbf{x}, y)$ matches its empirical
+average\textsuperscript{1}.
+The MaxEnt principle makes the fewest possible assumptions beyond the
+observed feature statistics, providing a principled justification for
+using this model family in NLP tasks.
+
+% ------------------------------------------------------------------
+\subsection{Training Objective and Optimisation}
 
 \paragraph{Cross-entropy loss.}
 Let $\{(\mathbf{x}_i, y_i)\}_{i=1}^N$ be the training set and
 $y_{ik} = \mathbf{1}[y_i = k]$ the one-hot encoding. With L2 regularisation
 of strength $\lambda = 1/C$, the regularised negative log-likelihood is
 \begin{equation}\label{eq:loss}
-    \mathcal{L}(W) \;=\; -\frac{1}{N}\sum_{i=1}^N\sum_{k=1}^{K} y_{ik}\log P(y=k\mid\mathbf{x}_i)
-                          \;+\; \frac{\lambda}{2}\,\lVert W\rVert_F^2.
+    \mathcal{L}(W) \;=\;
+    -\frac{1}{N}\sum_{i=1}^{N}\sum_{k=1}^{K}
+        y_{ik}\log P(y=k\mid\mathbf{x}_i)
+    \;+\; \frac{\lambda}{2}\,\lVert W \rVert_F^2.
 \end{equation}
-The objective is convex, and we minimise it with the L-BFGS solver~\cite{liu1989limited}
-provided by scikit-learn~\cite{pedregosa2011scikit}, which is well-suited for the
-sparse, high-dimensional TF--IDF features used in this work.
 
-\subsection{Natural Language Processing and TF--IDF}
-Raw email bodies are turned into fixed-length numerical vectors using a
-\emph{bag-of-words} representation with TF--IDF weighting~\cite{manning2008introduction}.
-The pre-processing pipeline (detailed in
-Section~\ref{sec:impl}) consists of lower-casing, removal of URLs, e-mail
-addresses, HTML tags, digits and punctuation, whitespace tokenisation, and
-removal of English stop-words from the NLTK corpus.
+\paragraph{Gradient.}
+Differentiating $\mathcal{L}$ with respect to $\mathbf{w}_k$ yields
+\begin{equation}\label{eq:grad}
+    \frac{\partial \mathcal{L}}{\partial \mathbf{w}_k}
+    \;=\;
+    \frac{1}{N}\sum_{i=1}^{N}
+        \Bigl[P(y=k\mid\mathbf{x}_i) - y_{ik}\Bigr]\,\mathbf{x}_i
+    \;+\; \lambda\,\mathbf{w}_k.
+\end{equation}
+The gradient has an intuitive interpretation: it is the average difference
+between the \emph{predicted} class probability and the \emph{true} one-hot
+label, weighted by the feature vector. When the model predicts every
+training example correctly with probability 1, the data term vanishes and
+only the regularisation gradient remains. At the optimum,
+$\partial \mathcal{L}/\partial \mathbf{w}_k = \mathbf{0}$, meaning the
+model's expected feature counts exactly match the empirical counts —
+consistent with the MaxEnt view above.
 
-For a term $t$ in document $d$, TF--IDF combines the local frequency
-$\text{tf}(t,d)$ with an inverse-document-frequency weight
-$\text{idf}(t) = \log\!\big((1+N)/(1+\text{df}(t))\big) + 1$ that
-down-weights very common terms. We extract unigrams \emph{and} bigrams to
-capture short discriminative phrases such as ``click here'' or ``free
-trial'', and cap the vocabulary at $15{,}000$ features.
+\paragraph{Convexity and global optimum.}
+The cross-entropy term in Equation~\ref{eq:loss} is convex in $W$ (it is a
+log-sum-exp composed with a linear function), and the L2 term
+$\tfrac{\lambda}{2}\lVert W\rVert_F^2$ is \emph{strictly} convex. Their
+sum is therefore strictly convex, which guarantees two properties:
+(i)~the objective has a \textbf{unique global minimum}, and
+(ii)~any gradient-based optimiser that sufficiently reduces $\mathcal{L}$
+is guaranteed to converge to it. This is a key advantage over neural
+networks whose non-convex loss landscapes can trap optimisers in local
+minima.
 
+\paragraph{L-BFGS solver.}
+We minimise $\mathcal{L}$ with the \emph{Limited-memory
+Broyden--Fletcher--Goldfarb--Shanno} (L-BFGS) algorithm\textsuperscript{5},
+as implemented in scikit-learn\textsuperscript{2}. L-BFGS is a
+quasi-Newton method that approximates the inverse Hessian $H^{-1}$ using
+only the last $m$ gradient vectors (typically $m = 10$), avoiding the
+$O(d^2)$ memory cost of storing the full $d \times d$ Hessian. With a
+TF--IDF vocabulary of $d = 15{,}000$ features the full Hessian would
+require $\approx 1.7$~GB of memory, whereas L-BFGS uses only $O(md)$
+storage. In practice, L-BFGS converges in far fewer iterations than
+first-order methods such as SGD when the loss is smooth and convex,
+making it the standard solver for high-dimensional linear classifiers in
+NLP\textsuperscript{1}.
+
+% ------------------------------------------------------------------
+\subsection{Feature Representation: TF--IDF}
+
+\paragraph{Bag-of-Words and conditional independence.}
+Raw email bodies are converted to fixed-length numerical vectors using a
+\emph{bag-of-words} (BoW) representation with TF--IDF
+weighting\textsuperscript{6}. BoW treats each position in a document as
+independently drawn from a vocabulary distribution, i.e.\ it assumes
+$P(\mathbf{x} \mid y) = \prod_t P(x_t \mid y)$. Although this conditional
+independence assumption is clearly violated in natural language, it
+dramatically reduces the parameter count and has been empirically shown to
+work well for text classification\textsuperscript{1}. The pre-processing
+pipeline (detailed in Section~\ref{sec:impl}) consists of lower-casing,
+removal of URLs, e-mail addresses, HTML tags, digits and punctuation,
+whitespace tokenisation, and removal of English stop-words from the NLTK
+corpus\textsuperscript{7}.
+
+\paragraph{TF--IDF weighting.}
+For a term $t$ in document $d$, TF--IDF combines the local term-frequency
+$\text{tf}(t, d)$ with an inverse-document-frequency weight that
+down-weights terms appearing in many documents. The scikit-learn
+implementation uses the smoothed formula\textsuperscript{2}:
+\begin{equation}\label{eq:idf}
+    \text{idf}(t) \;=\; \log\!\frac{1 + N}{1 + \text{df}(t)} + 1,
+\end{equation}
+where $N$ is the total number of documents and $\text{df}(t)$ is the
+number of documents containing term $t$. Each document vector is then
+L2-normalised so that the dot-product score $\mathbf{w}_k^\top\mathbf{x}$
+is not dominated by long emails.
+
+\paragraph{N-grams and the Markov assumption.}
+A unigram model treats each word independently of its context. A
+\emph{bigram} model, by contrast, is grounded in a first-order
+\emph{Markov assumption}: the probability of a token depends only on the
+preceding token. By including both unigrams and bigrams we allow the
+classifier to exploit local word-pair co-occurrences such as
+\textit{``click here''}, \textit{``free trial''} or
+\textit{``account suspended''} — phrases that are individually ambiguous
+but jointly highly discriminative of spam\textsuperscript{1}.
+Removing bigrams and retaining only unigrams is expected to reduce
+classification performance, as short multi-word patterns carry
+significant discriminative power that single tokens cannot capture.
+
+\paragraph{Vocabulary selection.}
+We cap the vocabulary at $|\mathcal{V}| = 15{,}000$ features. Retaining
+only the top-$15{,}000$ tokens by corpus-wide TF--IDF score removes rare,
+noisy terms and keeps the feature matrix sparse (density~$<1\%$), which
+both reduces overfitting and accelerates L-BFGS convergence.
+
+% ------------------------------------------------------------------
 \subsection{Evaluation Metrics}
-We report \emph{accuracy}, \emph{precision}, \emph{recall} and the
-\emph{F1-score}. Because the dataset is mildly imbalanced, precision,
-recall and F1 are computed with \emph{macro}-averaging so that both the
-\emph{ham} and \emph{spam} classes contribute equally to the final score.
+
+Let $\text{TP}_k$, $\text{FP}_k$, $\text{FN}_k$ denote true positives,
+false positives and false negatives for class $k$, respectively.
+The per-class metrics are defined as
+\begin{align}
+    \text{Precision}_k &= \frac{\text{TP}_k}{\text{TP}_k + \text{FP}_k},
+    \label{eq:prec}\\[4pt]
+    \text{Recall}_k    &= \frac{\text{TP}_k}{\text{TP}_k + \text{FN}_k},
+    \label{eq:rec}\\[4pt]
+    \text{F1}_k        &= \frac{2 \cdot \text{Precision}_k \cdot \text{Recall}_k}
+                               {\text{Precision}_k + \text{Recall}_k}.
+    \label{eq:f1}
+\end{align}
+Because the dataset is mildly imbalanced (Ham: $43{,}176$ vs.\
+Spam: $45{,}599$ after deduplication), we report \emph{macro}-averaged
+scores:
+\begin{equation}\label{eq:macro}
+    \text{Macro-F1} \;=\; \frac{1}{K}\sum_{k=1}^{K} \text{F1}_k,
+\end{equation}
+which weights each class equally regardless of its support. This is more
+conservative than micro-averaging (which weights by support) and prevents
+the majority class from masking poor performance on the minority class.
+Overall \emph{accuracy} is also reported as the fraction of correctly
+classified messages across all classes.
 
 % =====================================================================
 \section{System Architecture}\label{sec:arch}
@@ -260,13 +421,168 @@ Figure~\ref{fig:arch} summarises the data flow.
 \end{figure}
 
 \subsection{Knowledge Base}
-The training corpus is built from two public Kaggle datasets:
-PuruSinghvi (TREC~2007 + Enron-Spam, $\sim 83{,}000$ messages,~\cite{klimt2004enron})
-and SpamAssassin ($\sim 6{,}000$ messages,~\cite{spamassassin2003}).
-Both sources are normalised to two columns
-\texttt{(text,label)} where $0=\text{Ham}$, $1=\text{Spam}$, then concatenated and
-deduplicated. The resulting \texttt{knowledge\_base.csv} file is the single
-input of the training pipeline.
+
+The Knowledge Base (KB) is the structured repository of information that
+the system draws on to perform inference. In this project the KB is
+organised into three distinct layers, each representing a different stage
+of knowledge maturity — from raw text to actionable model parameters.
+
+\subsubsection{Layer 1 — Raw Corpus}
+
+The raw corpus is assembled from two publicly available email datasets:
+
+\begin{table}[H]
+\centering
+\caption{Raw corpus sources.}
+\label{tab:kb-raw}
+\begin{tabularx}{\linewidth}{lXrrl}
+\toprule
+\textbf{Source} & \textbf{Origin} & \textbf{Ham} & \textbf{Spam} & \textbf{License} \\
+\midrule
+PuruSinghvi\textsuperscript{3}
+  & TREC-2007 + Enron-Spam (Kaggle)
+  & 39{,}538 & 43{,}908 & Public / Research \\
+SpamAssassin\textsuperscript{4}
+  & Apache public corpus
+  &  3{,}638 &  1{,}691 & Apache 2.0 \\
+\midrule
+\textbf{Total (raw)} & & \textbf{43{,}176} & \textbf{45{,}599} & \textbf{88{,}775} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+These two sources were chosen for three reasons.
+First, they are widely used in the spam-detection literature, enabling
+fair comparison with published results.
+Second, they are complementary: PuruSinghvi provides large-scale
+enterprise email (Enron) and competition data (TREC-2007), while
+SpamAssassin adds a diverse set of hand-curated messages.
+Third, both datasets are freely available without registration, making
+the knowledge base fully reproducible.
+
+\subsubsection{Layer 2 — Normalised Corpus}
+
+Raw sources use inconsistent column names, label encodings and character
+encodings. Layer 2 applies a five-step normalisation pipeline to produce
+a single, clean CSV file (\texttt{knowledge\_base.csv}):
+
+\begin{enumerate}
+    \item \textbf{Column renaming.} All source-specific column names are
+          mapped to a unified schema with four fields:
+          \texttt{text} (raw email body), \texttt{label} (integer,
+          $0 = \text{Ham}$, $1 = \text{Spam}$), \texttt{source}
+          (dataset of origin), and \texttt{label\_name}
+          (human-readable string \texttt{"ham"} / \texttt{"spam"}).
+    \item \textbf{Type casting.} The \texttt{label} column is cast to
+          \texttt{int} to prevent silent string-comparison errors during
+          training.
+    \item \textbf{Source tagging.} A \texttt{source} column
+          (\texttt{"purusinghvi"} or \texttt{"spamassassin"}) is added
+          before concatenation to enable per-source analysis.
+    \item \textbf{Concatenation and deduplication.} The two normalised
+          tables are concatenated row-wise. Exact duplicates on the
+          \texttt{text} column are dropped, yielding $88{,}775$ unique
+          messages.
+    \item \textbf{Empty-body removal.} After NLP cleaning
+          (Section~\ref{sec:impl}), messages whose \texttt{text} becomes
+          an empty string are discarded, reducing the corpus to
+          $88{,}743$ usable examples.
+\end{enumerate}
+
+The resulting schema is shown below:
+
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+\texttt{text} & \texttt{label} & \texttt{source} & \texttt{label\_name} \\
+\midrule
+\textit{string} & \textit{0 / 1} & \textit{purusinghvi / spamassassin} & \textit{ham / spam} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsubsection{Layer 3 — Learned Knowledge}
+
+Layer 3 is the knowledge that the system \emph{derives} from the corpus
+through training. It consists of three artefacts that are serialised to
+disk and loaded at inference time:
+
+\begin{itemize}
+    \item \textbf{Vocabulary $\mathcal{V}$} — a set of $|\mathcal{V}|=15{,}000$
+          unigram and bigram tokens selected by TF--IDF score from the
+          training split. $\mathcal{V}$ defines the feature space: every
+          email is projected onto $\mathbb{R}^{15000}$.
+
+    \item \textbf{IDF vector} $\mathbf{d} \in \mathbb{R}^{15000}$ —
+          the smoothed inverse-document-frequency weight for each token
+          in $\mathcal{V}$ (Equation~\ref{eq:idf}), computed from the
+          training corpus and held fixed at inference time.
+
+    \item \textbf{Weight matrix} $W \in \mathbb{R}^{15000 \times 2}$ —
+          the log-linear parameters learned by L-BFGS. Column $k$
+          of $W$ encodes how strongly each feature in $\mathcal{V}$
+          pushes a message towards class $k$ (Ham or Spam). $W$
+          represents the distilled, actionable knowledge of the system:
+          given a new email $\mathbf{x}$, the prediction
+          $\hat{y} = \arg\max_k \mathbf{w}_k^\top \mathbf{x}$
+          is produced by a single matrix--vector product.
+\end{itemize}
+
+These three artefacts (\texttt{vectorizer.pkl}, \texttt{model.pkl}) are
+the only files required for inference — the raw corpus and training code
+are not needed at serving time.
+
+\subsubsection{Corpus Statistics}
+
+Table~\ref{tab:kb-stats} summarises the key statistics of the normalised
+corpus used for training and evaluation.
+
+\begin{table}[H]
+\centering
+\caption{Corpus statistics after normalisation and NLP cleaning.}
+\label{tab:kb-stats}
+\begin{tabular}{lr}
+\toprule
+\textbf{Statistic} & \textbf{Value} \\
+\midrule
+Total messages                      & 88{,}743 \\
+Ham messages                        & 43{,}176 \quad (48.7\%) \\
+Spam messages                       & 45{,}567 \quad (51.3\%) \\
+Training set (80\%)                 & 70{,}994 \\
+Test set (20\%)                     & 17{,}749 \\
+\midrule
+Vocabulary size ($|\mathcal{V}|$)   & 15{,}000 \\
+Median email length (tokens)        & 93 \\
+Mean email length (tokens)          & 171 \\
+Min / Max email length (tokens)     & 1 / 92{,}322 \\
+Feature matrix density              & $< 1\%$ \\
+\midrule
+\multicolumn{2}{l}{\textit{Top discriminative spam tokens (by model weight $w_k$)}} \\
+\quad \texttt{http}, \texttt{money}, \texttt{remove},
+      \texttt{mortgage}, \texttt{meds},
+      \texttt{price}, \texttt{info} & \\
+\multicolumn{2}{l}{\textit{Top discriminative ham tokens (by model weight $w_k$)}} \\
+\quad \texttt{enron}, \texttt{wrote}, \texttt{thanks},
+      \texttt{perl}, \texttt{samba},
+      \texttt{attached}, \texttt{debian} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The class distribution is nearly balanced (48.7\% Ham vs.\ 51.3\% Spam),
+which is why macro-averaged F1 and accuracy yield similar scores in
+Section~\ref{sec:exp}. The wide range of email lengths (1 to 92{,}322
+tokens, median 93) reflects the heterogeneous nature of the corpus —
+from short one-liner notifications to lengthy mailing-list threads.
+The high sparsity of the feature matrix (density~$<1\%$) confirms that
+L-BFGS is the appropriate solver, as discussed in
+Section~\ref{sec:theory}. Notably, the top spam tokens (\texttt{http},
+\texttt{money}, \texttt{remove}, \texttt{mortgage}, \texttt{meds})
+reflect commercial and phishing intent, while the top ham tokens
+(\texttt{enron}, \texttt{wrote}, \texttt{perl}, \texttt{debian},
+\texttt{attached}) are characteristic of legitimate enterprise and
+technical communication — consistent with the Enron and SpamAssassin
+origins of the corpus.
 
 \subsection{Inference Pipeline}
 Figure~\ref{fig:pipe} shows the end-to-end inference path. The same
@@ -288,13 +604,17 @@ identical in both regimes.
     \node[pstep, right=of pp] (tf) {TF--IDF\\Vectoriser};
     \node[pstep, right=of tf] (lr) {Logistic\\Regression};
     \node[pstep, right=of lr, fill=orange!15] (sm) {Softmax\\$+$ argmax};
+    \node[pstep, below=0.8cm of lr, fill=blue!8] (ex) {Feature\\Explain};
 
     \draw[arrow] (in) -- (pp);
     \draw[arrow] (pp) -- (tf);
     \draw[arrow] (tf) -- (lr);
     \draw[arrow] (lr) -- (sm);
+    \draw[arrow] (lr) -- (ex);
 \end{tikzpicture}
-\caption{Inference pipeline: from raw email body to predicted label.}
+\caption{Inference pipeline: from raw email body to predicted label.
+         The \texttt{explain()} branch decomposes the decision into
+         per-feature contributions $w_k \times x_k$.}
 \label{fig:pipe}
 \end{figure}
 
@@ -320,10 +640,6 @@ identical in both regimes.
 
 % =====================================================================
 \section{Implementation}\label{sec:impl}
-
-This section summarises the implementation; full code listings, helper
-functions and the team's task split are documented separately in
-\texttt{documentation.tex}.
 
 \subsection{Dataset Preparation}
 Both source datasets are downloaded automatically through the Kaggle API.
@@ -353,23 +669,74 @@ After NLP cleaning (drop empty bodies)            & --       & --       & 88{,}7
 \end{tabular}
 \end{table}
 
-\subsection{Pre-processing, Vectorisation and Training}
-Every email goes through the six-step \texttt{clean\_text} routine in
-\texttt{backend/preprocess.py} (lower-casing; removal of URLs, e-mail
-addresses, HTML, digits and punctuation; whitespace tokenisation; English
-stop-word removal). The cleaned texts are converted to TF--IDF vectors with
-\texttt{TfidfVectorizer} (\texttt{max\_features}$=15{,}000$, $n$-gram range
-$(1,2)$), producing a sparse matrix of $\sim\!88\,\text{k}\times15\,\text{k}$
-features.
+\subsection{Pre-processing Pipeline}
+The cleaning function applies six deterministic steps in fixed order.
+Algorithm~\ref{algo:clean} summarises the procedure.
 
-The classifier is then fitted with
+\begin{algorithm}[H]
+\caption{\texttt{clean\_text} — NLP pre-processing for a single email body.}
+\label{algo:clean}
+\KwIn{raw string $s$}
+\KwOut{cleaned space-separated string}
+\If{$s$ is empty or not a string}{\Return{empty string}}
+$s \leftarrow$ \texttt{lowercase}$(s)$\;
+$s \leftarrow$ \texttt{regex\_strip}$(s,\text{URL patterns})$\;
+$s \leftarrow$ \texttt{regex\_strip}$(s,\text{e-mail patterns})$\;
+$s \leftarrow$ \texttt{regex\_strip}$(s,\text{HTML tags, digits, punct.})$\;
+$T \leftarrow$ \texttt{whitespace\_tokenize}$(s)$\;
+$T \leftarrow [\,t \in T \mid t \notin \text{StopWords} \,\wedge\, |t|>1\,]$\;
+\Return{\texttt{join}$(T,\text{space})$}\;
+\end{algorithm}
+
+\begin{lstlisting}[caption={Excerpt of \texttt{backend/preprocess.py}.}]
+def clean_text(text: str) -> str:
+    if not isinstance(text, str) or not text.strip():
+        return ""
+    text = text.lower()
+    text = re.sub(r"http\S+|www\.\S+", " ", text)   # URLs
+    text = re.sub(r"\S+@\S+", " ", text)            # emails
+    text = re.sub(r"<[^>]+>", " ", text)            # HTML
+    text = re.sub(r"\d+", " ", text)                # digits
+    text = text.translate(str.maketrans("", "", string.punctuation))
+    tokens = [t for t in text.split() if t not in STOP_WORDS and len(t) > 1]
+    return " ".join(tokens)
+\end{lstlisting}
+
+\subsection{TF--IDF Vectorisation}
+We use \texttt{sklearn.feature\_extraction.text.TfidfVectorizer}
+\textsuperscript{2} with a maximum vocabulary of $15{,}000$ tokens
+and an $n$-gram range of $(1,2)$. The resulting feature matrix is sparse
+($\sim\!88\,\text{k}\times15\,\text{k}$, density $<1\%$), which makes the
+L-BFGS solver memory-efficient.
+
+\begin{lstlisting}[caption={TF--IDF vectorisation.}]
+vectorizer    = TfidfVectorizer(max_features=15000, ngram_range=(1, 2))
+X_train_tfidf = vectorizer.fit_transform(X_train)
+X_test_tfidf  = vectorizer.transform(X_test)
+\end{lstlisting}
+
+\subsection{Model Training and Loss Tracking}
+The classifier is trained with
 \texttt{sklearn.linear\_model.LogisticRegression} configured with
 $C=1.0$, \texttt{solver="lbfgs"}, \texttt{max\_iter}$=1000$ and
-\texttt{random\_state}$=42$. Because scikit-learn does not expose the
-per-iteration loss of L-BFGS, the model is re-fitted with
-\texttt{warm\_start=True} along a log-spaced \texttt{max\_iter} schedule and
-the cross-entropy is recomputed after every fit, yielding the loss curve
-shown in Figure~\ref{fig:loss}.
+\texttt{random\_state}$=42$.
+Because scikit-learn does not expose the per-iteration loss of the L-BFGS
+solver, we re-fit the model multiple times with \texttt{warm\_start=True} on
+a log-spaced \texttt{max\_iter} schedule and recompute the cross-entropy on
+the training set after every fit. This produces an honest training loss curve
+without modifying scikit-learn internals.
+
+\begin{lstlisting}[caption={Loss-tracking training loop (excerpt of \texttt{train.py}).}]
+model = LogisticRegression(C=1.0, solver="lbfgs", max_iter=1,
+                           warm_start=True, random_state=42)
+
+loss_history = []
+for n_iter in iter_schedule:                # log-spaced
+    model.max_iter = n_iter
+    model.fit(X_train_tfidf, y_train)
+    probs = model.predict_proba(X_train_tfidf)
+    loss_history.append(log_loss(y_train, probs, labels=model.classes_))
+\end{lstlisting}
 
 \begin{figure}[H]
     \centering
@@ -396,10 +763,33 @@ executed.
 GET   & \texttt{/health}          & Liveness probe and model-loaded flag. \\
 POST  & \texttt{/predict}         & Classify a single email. \\
 POST  & \texttt{/predict/batch}   & Classify a list of emails in one call. \\
+POST  & \texttt{/explain}         & Decompose a single email into per-feature contributions. \\
 GET   & \texttt{/metrics}         & Return metrics from the most recent training. \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\paragraph{Feature explanation (\texttt{/explain}).}
+Beyond classification, the system exposes an \texttt{explain()} method in
+\texttt{model.py} that decomposes each prediction into per-feature
+contributions using the log-linear weight decomposition:
+\begin{equation}\label{eq:explain}
+    \text{contribution}_k \;=\; w_k \times x_k,
+\end{equation}
+where $w_k$ is the learned weight and $x_k$ is the L2-normalised TF--IDF
+value of token $k$ in the input email. The response returns:
+\begin{itemize}
+    \item \textbf{Bias} $b$ — the model intercept.
+    \item \textbf{$\Sigma$ Spam contributions} ($+$) — sum of all positive
+          $w_k x_k$, i.e.\ tokens pushing towards Spam.
+    \item \textbf{$\Sigma$ Ham contributions} ($-$) — sum of all negative
+          $w_k x_k$, i.e.\ tokens pushing towards Ham.
+    \item \textbf{Top spam / ham features} — ranked list of tokens with the
+          largest absolute contribution, shown with their weight $w_k$,
+          TF--IDF value $x_k$ and contribution $w_k x_k$.
+\end{itemize}
+This decomposition makes the model's decisions fully transparent and is
+rendered as an interactive table in the Streamlit front-end.
 
 \begin{figure}[H]
     \centering
@@ -466,7 +856,11 @@ list of preset examples; \textbf{(ii)} \emph{Batch analysis} that accepts a
 CSV upload and, if a \texttt{label} column is present, computes the same
 evaluation metrics as the back-end; and \textbf{(iii)} \emph{Model
 information} that fetches \texttt{/metrics} and renders the confusion
-matrix, the loss curve and the hyper-parameters.
+matrix, the loss curve and the hyper-parameters. In addition, the
+single-email tab displays a \emph{feature explanation panel} that calls
+\texttt{/explain} and renders the bias $b$, the summed Spam/Ham
+contributions, and two ranked tables of the top tokens pushing the
+decision towards each class (see Figure~\ref{fig:explain}).
 
 \begin{figure}[H]
     \centering
@@ -497,6 +891,22 @@ matrix, the loss curve and the hyper-parameters.
              \texttt{trained\_at} timestamp from the latest training run.}
     \label{fig:ui-tab3}
 \end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{figures/streamlit_explain.png}
+    \caption{Feature explanation panel in the Streamlit dashboard.
+             For each classified email the panel shows the bias $b$,
+             the summed positive (Spam) and negative (Ham) contributions,
+             and per-token breakdown of weight $w_k$, TF--IDF value $x_k$
+             and contribution $w_k \times x_k$.}
+    \label{fig:explain}
+\end{figure}
+
+\paragraph{Source code.}
+The complete source code, including all backend modules, the Streamlit
+front-end, and training scripts, is publicly available on GitHub:\\
+\url{https://github.com/AlphaJCut/Midterm-project-email-classification}
 
 % =====================================================================
 \section{Experimental Results}\label{sec:exp}
@@ -602,6 +1012,79 @@ C.~D. Manning, P.~Raghavan, and H.~Sch\"utze,
 \emph{Introduction to Information Retrieval}.
 Cambridge University Press, 2008.
 
+\bibitem{bird2006nltk}
+S.~Bird,
+``{NLTK}: The Natural Language Toolkit,''
+in \emph{Proceedings of the COLING/ACL on Interactive Presentation Sessions},
+2006, pp.~69--72.
+
+\bibitem{koller2009pgm}
+D.~Koller and N.~Friedman,
+\emph{Probabilistic Graphical Models: Principles and Techniques}.
+MIT Press, 2009.
+
 \end{thebibliography}
+
+% =====================================================================
+\appendix
+
+\section{Project File Structure}\label{app:tree}
+\begin{verbatim}
+email-classification/
+|-- backend/
+|   |-- config.py
+|   |-- main.py
+|   |-- model.py
+|   |-- preprocess.py
+|   |-- train.py
+|   |-- utils.py
+|   `-- saved_model/
+|       |-- model.pkl
+|       |-- vectorizer.pkl
+|       |-- metrics.json
+|       |-- loss_history.csv
+|       |-- loss_curve.png
+|       `-- training_log.txt
+|-- frontend/
+|   `-- app.py
+|-- data/
+|   |-- combined_data.csv
+|   |-- spam_assassin.csv
+|   `-- knowledge_base.csv
+|-- requirements.txt
+|-- README.md
+`-- knowledge_base.md
+\end{verbatim}
+
+\section{API JSON Examples}\label{app:json}
+
+\textbf{Request} -- \texttt{POST /predict}
+\begin{lstlisting}[basicstyle=\ttfamily\small,language=]
+{
+    "email": "Congratulations! You won a million dollars! Click here to claim."
+}
+\end{lstlisting}
+
+\textbf{Response}
+\begin{lstlisting}[basicstyle=\ttfamily\small,language=]
+{
+    "label":       "Spam",
+    "probability": 0.9876,
+    "details": {
+        "Ham (Not Spam)": 0.0124,
+        "Spam":           0.9876
+    }
+}
+\end{lstlisting}
+
+\textbf{Batch request} -- \texttt{POST /predict/batch}
+\begin{lstlisting}[basicstyle=\ttfamily\small,language=]
+{
+    "emails": [
+        "Meeting moved to 3pm tomorrow.",
+        "URGENT: verify your bank account at http://bit.ly/xxx now!"
+    ]
+}
+\end{lstlisting}
 
 \end{document}
